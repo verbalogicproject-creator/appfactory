@@ -2,3 +2,8 @@
 *.pyc
 __pycache__/
 .claude/*.local.md
+.pytest_cache/
+.ruff_cache/
+
+# npm deps for the protocol/MCP packages
+node_modules/

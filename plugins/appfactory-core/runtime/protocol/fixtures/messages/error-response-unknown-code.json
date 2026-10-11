@@ -1,0 +1,10 @@
+{
+  "kind": "error_response",
+  "valid": false,
+  "payload": {
+    "error": "something_went_wrong"
+  },
+  "errors": [
+    "enum:error"
+  ]
+}

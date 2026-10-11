@@ -1,0 +1,14 @@
+{
+  "kind": "activity_record",
+  "valid": true,
+  "payload": {
+    "ts": 1789665639744,
+    "session_id": "0123456789abcdef",
+    "tier": "T1",
+    "route": "/__bridge/act",
+    "command": "setTempo",
+    "decision": "allowed",
+    "reason": "",
+    "manifest_hash": "e4e30aa08e3332d17467667551f468b6672691970a7432914e75b3c9ca5d637e"
+  }
+}

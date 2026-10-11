@@ -1,0 +1,23 @@
+{
+  "kind": "hello_response",
+  "valid": false,
+  "payload": {
+    "protocol_version": 1,
+    "app": {
+      "package": "x",
+      "version": "1"
+    },
+    "boot_id": "b",
+    "session_id": "s",
+    "manifest_hash": "h",
+    "limits": {
+      "max_body": 1048576
+    },
+    "tiers_enabled": [
+      "T0"
+    ]
+  },
+  "errors": [
+    "limits:max_body"
+  ]
+}

@@ -1,0 +1,14 @@
+{
+  "kind": "wait_request",
+  "valid": true,
+  "payload": {
+    "predicate": {
+      "kind": "state_field",
+      "field": "tempo",
+      "op": "eq",
+      "value": 128
+    },
+    "since": 1204,
+    "timeout_ms": 5000
+  }
+}

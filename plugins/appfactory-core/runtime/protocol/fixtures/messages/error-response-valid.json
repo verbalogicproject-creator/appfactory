@@ -1,0 +1,8 @@
+{
+  "kind": "error_response",
+  "valid": true,
+  "payload": {
+    "error": "stale_manifest",
+    "message": "the manifest changed; fetch it again and retry"
+  }
+}

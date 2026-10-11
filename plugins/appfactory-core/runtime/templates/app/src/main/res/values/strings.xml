@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">{{APP_NAME}}</string>
+    <!-- The launcher-shortcut label for the agent bridge screen (web-shell kind). -->
+    <string name="bridge_shortcut">Agent bridge</string>
 </resources>

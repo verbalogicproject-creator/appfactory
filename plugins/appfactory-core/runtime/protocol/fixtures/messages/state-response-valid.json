@@ -1,0 +1,12 @@
+{
+  "kind": "state_response",
+  "valid": true,
+  "payload": {
+    "revision": 42,
+    "page_instance_id": "8b1d02f4",
+    "fields": {
+      "tempo": 128,
+      "voices": 3
+    }
+  }
+}

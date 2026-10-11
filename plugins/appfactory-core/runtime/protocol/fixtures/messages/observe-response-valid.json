@@ -1,0 +1,19 @@
+{
+  "kind": "observe_response",
+  "valid": true,
+  "payload": {
+    "cursor": 1204,
+    "entries": [
+      {
+        "seq": 1203,
+        "kind": "audio",
+        "signal_hz": 261.6
+      },
+      {
+        "seq": 1204,
+        "kind": "audio",
+        "signal_hz": 0
+      }
+    ]
+  }
+}

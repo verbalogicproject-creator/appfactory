@@ -39,7 +39,7 @@ Everything downstream is cheap to change. These are not.
 validates `applicationId` against the package-name regex and `minSdk >= 26` *before*
 writing anything.
 
-Then `scripts/preflight.sh` runs 12 checks in roughly two seconds. This matters because
+Then `scripts/preflight.sh` runs 23 checks in roughly two seconds. This matters because
 a CI round trip is 2–5 minutes; the entire point of the corpus is that a category of
 mistake never costs that.
 
@@ -87,16 +87,60 @@ were *not* run.
   release/cert.sha256          the pinned signing identity (public, safe to commit)
   preflight-ignore             suppressions, each requiring a written reason
   bin/                         vendored tools
+  contract/                    decisions from the `plan` skill's interview
+  receipts/                    one JSON receipt per ladder run and per device-probe
 scripts/
   preflight.sh                 the runner
-  preflight/checks/            12 checks
+  preflight/checks/            23 checks
   preflight/fixtures/          a reproduction of every bug the checks catch
+  local-toolchain.sh           doctor: can this machine build locally, and if not why
 .github/workflows/
   ci.yml                       preflight -> compile -> test -> R8
   release.yml                  tag -> signed APK + AAB + mapping.txt + SHA256SUMS
   emulator.yml                 instrumented tests + release launch smoke
   secret-doctor.yml            the canary
 ```
+
+## The `web-shell` kind
+
+`scaffold.py` has a second kind besides the default Compose walking skeleton:
+
+```
+scaffold.py <target> --application-id com.example.app --app-name "My App" \
+    --kind web-shell --web-dir dist/ --deeplink-scheme myapp
+```
+
+`web-shell` hosts a **built** web bundle (`--web-dir` must contain `index.html` --
+point it at `dist/`, never `src/`) inside an AndroidX WebView, and exposes a
+127.0.0.1-only command/observe HTTP surface a harness can drive:
+
+| Route | What it does |
+|---|---|
+| `POST /__sag/command` | body: a command JSON object, or an array of them. Delivered to the page as `window.__sagNative.deliver({id, command})`; the page answers via `AndroidBridge.postResult({id, result})`. Waits up to 3s; a single command that times out responds `504 {"error":"no page answered"}` |
+| `GET /__sag/observe?tail=N` | the last `N` JSONL lines the page reported via `AndroidBridge.observe(json)`, as a JSON array |
+| `GET /__sag/health` | `{"pkg","version","sha","pageLoaded"}` |
+
+A foreground service (`mediaPlayback` type) owns the server's lifetime so it
+survives Android's background-execution limits; a deep link
+(`myapp://...`) reaches the page as `window.__sagNative.onIntent(uri)`.
+
+Rebuilding the web app does not require re-scaffolding: run
+
+```
+bash scripts/sync-web.sh dist/
+```
+
+to refresh `app/src/main/assets/web/` from a freshly built bundle (it refuses if
+`dist/index.html` is missing, so it cannot be pointed at a source tree by mistake).
+
+A contract (`contract.py init --kind web-shell --web-dir ... --deeplink-scheme
+...`) can supply all of the above instead of repeating them on the command line:
+
+```
+scaffold.py <target> --contract .appfactory/contract
+```
+
+Any flag given explicitly on the command line still wins over the contract.
 
 ## Day-to-day
 
@@ -105,6 +149,21 @@ scripts/
 git push                        # the hook runs preflight and blocks on failure
 gh run list --commit $(git rev-parse HEAD)
 ```
+
+If a local toolchain is set up — see [`LOCAL-BUILDS.md`](LOCAL-BUILDS.md), and
+`local-toolchain.sh` to check whether one is — the inner loop tightens considerably:
+
+```
+bash scripts/local-toolchain.sh            # is a local build possible here?
+./gradlew :app:compileDebugKotlin          # 13-21s   types, KSP, Hilt graph
+./gradlew :app:testDebugUnitTest           # ~45s     logic
+./gradlew :app:lint                        # ~75s     patterns that compile and fail later
+./gradlew :app:assembleRelease             # ~2m20s   R8
+```
+
+**This does not replace the push.** CI is the only x86_64 build, the only one on a
+machine that is not yours, and the only place the emulator, signing and the cert pin
+run. What local rungs buy is that a missing import stops costing a round trip.
 
 Always pass `--commit` with a **full** SHA. `gh run list --limit 1` races the push and
 happily returns the *previous* commit's run — which once had a fix reported as verified

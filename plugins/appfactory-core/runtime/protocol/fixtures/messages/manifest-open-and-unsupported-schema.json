@@ -1,0 +1,156 @@
+{
+  "kind": "manifest",
+  "valid": false,
+  "payload": {
+    "manifest_version": 1,
+    "app": {
+      "package": "com.verbalogix.sagsynth",
+      "version": "1.2.0"
+    },
+    "state_fields": [
+      {
+        "name": "tempo",
+        "type": "number"
+      },
+      {
+        "name": "voices",
+        "type": "number"
+      }
+    ],
+    "commands": [
+      {
+        "name": "setTempo",
+        "tier": "T1",
+        "summary": "Set the transport tempo in BPM (20-300).",
+        "tool_schema": {
+          "type": "object",
+          "properties": {
+            "bpm": {
+              "type": "number",
+              "minimum": 20,
+              "maximum": 300
+            }
+          },
+          "required": [
+            "bpm"
+          ],
+          "oneOf": [
+            {
+              "required": [
+                "bpm"
+              ]
+            }
+          ]
+        },
+        "consequence": {
+          "destructive": false,
+          "external": false,
+          "sensitive_read": false,
+          "confirm": "none"
+        },
+        "preconditions": [
+          "page_ready"
+        ],
+        "expected_effect": {
+          "kind": "state_field",
+          "field": "tempo",
+          "op": "eq",
+          "from_args": "bpm",
+          "within_ms": 500,
+          "source": "state"
+        }
+      },
+      {
+        "name": "deletePreset",
+        "tier": "T1",
+        "summary": "Delete a saved preset. The app asks the user on the phone before deleting.",
+        "tool_schema": {
+          "type": "object",
+          "properties": {
+            "presetId": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            }
+          },
+          "required": [
+            "presetId"
+          ],
+          "additionalProperties": false
+        },
+        "consequence": {
+          "destructive": true,
+          "external": false,
+          "sensitive_read": false,
+          "confirm": "on_phone"
+        },
+        "expected_effect": {
+          "kind": "observation",
+          "field": "preset_deleted",
+          "op": "eq",
+          "from_args": "presetId",
+          "within_ms": 2000,
+          "source": "telemetry"
+        }
+      },
+      {
+        "name": "playPhrase",
+        "tier": "T1",
+        "summary": "Schedule notes on the audio clock. Completion means scheduled, not audible.",
+        "tool_schema": {
+          "type": "object",
+          "properties": {
+            "tempo": {
+              "type": "number",
+              "minimum": 20,
+              "maximum": 300
+            },
+            "notes": {
+              "type": "array",
+              "maxItems": 512,
+              "items": {
+                "type": "object",
+                "properties": {
+                  "note": {
+                    "type": "string",
+                    "pattern": "^[A-Ga-g](#|b)?(-1|[0-9])$"
+                  },
+                  "beat": {
+                    "type": "number",
+                    "minimum": 0
+                  }
+                },
+                "required": [
+                  "note",
+                  "beat"
+                ],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": [
+            "tempo",
+            "notes"
+          ],
+          "additionalProperties": false
+        },
+        "consequence": {
+          "destructive": false,
+          "external": false,
+          "sensitive_read": false,
+          "confirm": "none"
+        },
+        "expected_effect": {
+          "kind": "operation_scheduled",
+          "within_ms": 1000,
+          "source": "handler"
+        }
+      }
+    ],
+    "content_hash": "048c4ca4723912b9f4b9d07be1923a884094c660d6b63fbf08bd02e91250b317"
+  },
+  "errors": [
+    "schema_open:commands[0]",
+    "schema_unsupported:commands[0].oneOf"
+  ]
+}

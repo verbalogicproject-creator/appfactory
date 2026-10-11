@@ -31,7 +31,18 @@ installs it. Ask about these before anything else, and say why they are permanen
 
 Use `AskUserQuestion` for the app name, `applicationId`, GitHub repo name, and
 `minSdk`/`targetSdk`. Recommend `minSdk 28` (adaptive icons need 26; 28 avoids PNG
-fallbacks entirely) and `targetSdk 34`.
+fallbacks entirely) and **`targetSdk 36`**.
+
+**Where that number comes from, and do not hardcode a different one here.** Play's
+submission floor is owned by the requirements table inside preflight check
+`140-target-sdk-submittable.sh`, which is dated and cites its upstream. Take the highest
+row whose date has passed — and if the next row lands within a few months, take that one
+instead, because an app generated today is submitted later.
+
+This file previously recommended `targetSdk 34`, which check `140` exists specifically to
+**reject**. A generator whose default fails the generator's own gate is worse than no
+default: it teaches the first-run user that a red check is normal. If you change the
+number, change it in the table first and let this follow.
 
 Anything guessed rather than confirmed goes into `.appfactory/contract/UNVERIFIED.md`
 and stays flagged until a human confirms it.
@@ -40,8 +51,27 @@ and stays flagged until a human confirms it.
 
 ```bash
 python3 "${CLAUDE_PLUGIN_ROOT}/runtime/bin/scaffold.py" <target-dir> \
-    --application-id <id> --app-name "<name>" --min-sdk 28 --target-sdk 34
+    --application-id <id> --app-name "<name>" --min-sdk 28 --target-sdk 36
 ```
+
+For `--kind web-shell`, `<target-dir>` is a **sibling** of the web project (e.g.
+`my-web-app-apk` next to `my-web-app`), never the web project itself — Gradle must not mix
+with the web source, and scaffolding into a non-empty directory needs `--force`, which
+would be the wrong fix. Later bundle updates use the shell's `scripts/sync-web.sh`, never a
+re-scaffold (that overwrites the app's own fixes); factory updates use
+`scaffold.py --refresh-runtime`, which touches only vendored runtime files.
+
+`--web-dir` must be a **built** bundle. Get it from the web project rather than guessing at
+`dist/`:
+
+```bash
+python3 "${CLAUDE_PLUGIN_ROOT}/runtime/bin/webdetect.py" build <web-project>   # JSON; use "webDir"
+```
+
+It runs the project's own install and build, and only accepts an `index.html` newer than
+that build. On `"ok": false` read `reason` and `looked` — a server-rendered framework
+(Next without a static export, Nuxt SSR, Remix) has no bundle to wrap, and that is the
+answer, not a detection bug.
 
 It refuses an invalid `applicationId` or a `minSdk` below 26 rather than discovering
 either later. Then `git init`, and verify locally before pushing anything:
@@ -89,7 +119,11 @@ success.
 
 The only honest check is the round trip: push a nonce, dispatch `secret-doctor.yml`,
 and compare the SHA-256 the runner reports against the local one. Do that before
-trusting the signing setup.
+trusting the signing setup:
+
+```bash
+python3 .appfactory/bin/pass_manager.py canary --repo <owner/name> --profile <profile>
+```
 
 Set secrets from this session with non-interactive stdin. Never ask the user to type
 one: interactive `gh secret set` fails silently without a TTY.

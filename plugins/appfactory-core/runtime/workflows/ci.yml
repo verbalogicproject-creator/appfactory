@@ -16,9 +16,8 @@ name: ci
 
 on:
   push:
-    branches: ["main"]
+    branches: ["**"]
   pull_request:
-    branches: ["main"]
   workflow_dispatch:
 
 concurrency:
@@ -119,6 +118,26 @@ jobs:
       - name: Exercise R8 (release compile, not published)
         run: ./gradlew assembleRelease bundleRelease --stacktrace
 
+      # "assembleRelease exited 0" is not "the artifact is installable", and the gap
+      # between them is not theoretical. On an aarch64 host, aapt2 2.19 packaged a
+      # release APK containing dex, native libraries and assets and NO
+      # AndroidManifest.xml and NO resources.arsc. The zip was intact, R8 ran, the file
+      # was the expected size, and the release workflow passed ten times out of ten. It
+      # was found by a human trying to install it, and the device's error names the
+      # manifest -- so the investigation starts at the wrong file.
+      #
+      # x86_64 CI has not reproduced that specific bug. It runs here anyway, because
+      # the class of failure -- a build step succeeding while its artifact is invalid --
+      # is not architecture-specific, and this is the rung nobody had.
+      - name: Verify the release APK is a well-formed APK
+        run: |
+          APK=$(find app/build/outputs/apk/release -name "*.apk" | head -1)
+          if [ -z "$APK" ]; then
+            echo "::error::assembleRelease produced no APK under app/build/outputs/apk/release"
+            exit 1
+          fi
+          bash scripts/verify-apk.sh "$APK"
+
       # R8 emits a complete record of what it did, and until now nothing read it.
       # mapping.txt is the authoritative answer to "was this renamed or removed",
       # it costs milliseconds, and it needs no emulator.
@@ -161,21 +180,27 @@ jobs:
           name: ${{ steps.names.outputs.apk }}
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 7
 
       # Lint gates hard (AGP defaults abortOnError=true) but writes no report
       # anywhere retrievable, so a lint failure was previously diagnosable only
       # from raw logs.
       - name: Upload lint report
         if: always()
+        # continue-on-error: a DIAGNOSTIC upload failing must not turn a good build red.
+        # The first CI run of a generated app (2026-09-17) failed these on "Artifact storage
+        # quota has been hit" -- an account-wide limit, recalculated every 6-12 hours, that
+        # says nothing about the code. The APK upload above stays strict: it is the product.
+        # if-no-files-found stays `error` (check 180): an EMPTY report is still reported.
+        continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
           name: lint-report-${{ steps.names.outputs.sha }}
           path: |
             app/build/reports/lint-results-*.html
             app/build/reports/lint-results-*.xml
-          if-no-files-found: warn
-          retention-days: 14
+          if-no-files-found: error
+          retention-days: 7
 
       # Room writes app/schemas/*.json under exportSchema = true, but it writes them
       # ON THE RUNNER. They must be committed for MigrationTestHelper to validate a
@@ -185,23 +210,40 @@ jobs:
       # file is to take it out of a build. Hand-writing a file that must byte-match
       # generated output is precisely the failure that produced a fabricated
       # font_certs.xml and killed an app at launch through eleven green builds.
+      #
+      # GUARDED rather than set to if-no-files-found: warn. A project with no Room
+      # database legitimately has no schemas, and check 180 requires every upload to
+      # fail on an empty match -- so the honest form is "do not run this step unless
+      # there is something to upload", not "upload nothing and shrug".
       - name: Upload generated Room schemas
-        if: always()
+        if: always() && hashFiles('app/schemas/**') != ''
+        # continue-on-error: a DIAGNOSTIC upload failing must not turn a good build red.
+        # The first CI run of a generated app (2026-09-17) failed these on "Artifact storage
+        # quota has been hit" -- an account-wide limit, recalculated every 6-12 hours, that
+        # says nothing about the code. The APK upload above stays strict: it is the product.
+        # if-no-files-found stays `error` (check 180): an EMPTY report is still reported.
+        continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
           name: room-schemas-${{ steps.names.outputs.sha }}
           path: app/schemas/
-          if-no-files-found: warn
-          retention-days: 14
+          if-no-files-found: error
+          retention-days: 7
 
       - name: Upload unit test report
         if: always()
+        # continue-on-error: a DIAGNOSTIC upload failing must not turn a good build red.
+        # The first CI run of a generated app (2026-09-17) failed these on "Artifact storage
+        # quota has been hit" -- an account-wide limit, recalculated every 6-12 hours, that
+        # says nothing about the code. The APK upload above stays strict: it is the product.
+        # if-no-files-found stays `error` (check 180): an EMPTY report is still reported.
+        continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
           name: unit-tests-${{ steps.names.outputs.sha }}
           path: app/build/reports/tests/testDebugUnitTest/
-          if-no-files-found: warn
-          retention-days: 14
+          if-no-files-found: error
+          retention-days: 7
 
       - name: Summary
         if: always()
@@ -216,3 +258,76 @@ jobs:
             echo "Release artifacts are not published here — they are unsigned"
             echo "without secrets. Tag \`v*\` to cut a signed release."
           } >> "$GITHUB_STEP_SUMMARY"
+
+  # ---------------------------------------------------------------------
+  # DEBUG ONLY, never release. `ubuntu-24.04-arm` has no Android SDK
+  # preinstalled and no aarch64 aapt2 on Google's Maven, so this job vendors
+  # one from a third party (scripts/ci-arm-toolchain.sh) at self-reported
+  # version 2.19 -- native EXEC, daemon-mode works, but 2.19 is the exact
+  # version documented (docs/LOCAL-BUILDS.md §4a) to corrupt a release build's
+  # manifest and resources.arsc under isMinifyEnabled + isShrinkResources. It
+  # is fine for a debug build, where neither runs, and this job never calls
+  # assembleRelease or bundleRelease for that reason -- getting a green ARM
+  # release leg here would be a false green, not a real one.
+  # ---------------------------------------------------------------------
+  build-arm:
+    needs: preflight
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK 17 (Temurin)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: gradle
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v4
+        with:
+          # The action's default is 'tools platform-tools'. `tools` was removed from the SDK
+          # repository, so the default fails ("Failed to find package 'tools'") -- first CI
+          # run, 2026-09-17. build-tools and platforms are left to Gradle to download.
+          packages: platform-tools
+
+      - name: Vendor an aarch64 aapt2 (debug builds only -- see job comment)
+        run: bash scripts/ci-arm-toolchain.sh
+
+      - name: Build debug, compile instrumented tests, run unit tests
+        id: gradle
+        run: |
+          ./gradlew assembleDebug assembleDebugAndroidTest testDebugUnitTest --stacktrace \
+            -Pandroid.aapt2FromMavenOverride="$PWD/.appfactory/tmp/aapt2"
+
+      # Same gate as the x86_64 job: testDebugUnitTest reports SUCCESS on zero tests.
+      - name: Fail if the test suite is vacuous
+        if: steps.gradle.outcome == 'success'
+        run: |
+          shopt -s nullglob globstar
+          total=0
+          for f in app/build/test-results/**/*.xml; do
+            n=$(sed -n 's/.*<testsuite[^>]* tests="\([0-9]*\)".*/\1/p' "$f" | head -1)
+            total=$(( total + ${n:-0} ))
+          done
+          echo "unit tests executed: $total"
+          if [ "$total" -eq 0 ]; then
+            echo "::error::0 unit tests ran. testDebugUnitTest passed vacuously -- this is not a green suite."
+            exit 1
+          fi
+
+      - name: Verify the debug APK is a well-formed APK
+        run: |
+          APK=$(find app/build/outputs/apk/debug -name "*.apk" | head -1)
+          if [ -z "$APK" ]; then
+            echo "::error::assembleDebug produced no APK under app/build/outputs/apk/debug"
+            exit 1
+          fi
+          # The SDK's build-tools are x86_64 only; without AAPT2 set, verify-apk would
+          # try to run them here and report the host, not the APK (third CI run, 2026-09-17).
+          AAPT2="$PWD/.appfactory/tmp/aapt2" bash scripts/verify-apk.sh "$APK"

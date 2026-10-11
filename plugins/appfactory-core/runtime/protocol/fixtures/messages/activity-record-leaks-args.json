@@ -1,0 +1,15 @@
+{
+  "kind": "activity_record",
+  "valid": false,
+  "payload": {
+    "ts": 1,
+    "route": "/__bridge/act",
+    "decision": "allowed",
+    "args": {
+      "name": "my secret preset"
+    }
+  },
+  "errors": [
+    "args_in_log"
+  ]
+}
