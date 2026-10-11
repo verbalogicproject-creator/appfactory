@@ -1,0 +1,17 @@
+{
+  "name": "query-and-unicode",
+  "secret": "0f0e0d0c0b0a09080706050403020100f0f0e0e0d0d0c0c0b0b0a0a090908080",
+  "session_id": "abcdef0123456789",
+  "method": "POST",
+  "path": "/__bridge/act?trace=1",
+  "body": "{\"command\":\"savePreset\",\"args\":{\"name\":\"cordes chaudes été シンセ\"}}",
+  "timestamp": "1789600002345",
+  "nonce": "deadbeefdeadbeefdeadbeef",
+  "status": 409,
+  "response_body": "{\"error\":\"idempotency_conflict\"}",
+  "body_sha256": "f18da074fe73584f02392fdc0b4fed73eb33118e043f075631d7324d88338718",
+  "canonical_request": "AFB1\nPOST\n/__bridge/act?trace=1\nf18da074fe73584f02392fdc0b4fed73eb33118e043f075631d7324d88338718\n1789600002345\ndeadbeefdeadbeefdeadbeef\nabcdef0123456789",
+  "request_signature": "351927ae7f795c04de752d933cfd78081f4df76fd6ae0c15b4e72b0cdc184ddd",
+  "canonical_response": "AFB1-RESP\ndeadbeefdeadbeefdeadbeef\n409\naefd268d8b92f862ca7ae9b8e101607c368d727d995a7ecd84a077967c77dc2a\nabcdef0123456789",
+  "response_signature": "b06ad5c1652d66893858b01c437aeb7aca3a87dd9de18a773c56766a8f9712cf"
+}

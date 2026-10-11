@@ -1,0 +1,17 @@
+{
+  "name": "post-json-body",
+  "secret": "ffeeddccbbaa99887766554433221100ffeeddccbbaa99887766554433221100",
+  "session_id": "fedcba9876543210",
+  "method": "POST",
+  "path": "/__bridge/act",
+  "body": "{\"command\":\"setTempo\",\"args\":{\"bpm\":128}}",
+  "timestamp": "1789600001234",
+  "nonce": "0f1e2d3c4b5a69788796a5b4c3d2e1f0",
+  "status": 200,
+  "response_body": "{\"execution\":\"completed\"}",
+  "body_sha256": "1a9ca2f8e62b697a10d5b63e37f7b94e709b3e4c61d56b69f6a422165b15cb5a",
+  "canonical_request": "AFB1\nPOST\n/__bridge/act\n1a9ca2f8e62b697a10d5b63e37f7b94e709b3e4c61d56b69f6a422165b15cb5a\n1789600001234\n0f1e2d3c4b5a69788796a5b4c3d2e1f0\nfedcba9876543210",
+  "request_signature": "cdc186f8cd72b9d81a846c1b87fa36460934a33916b3e1a71876d73f3404af56",
+  "canonical_response": "AFB1-RESP\n0f1e2d3c4b5a69788796a5b4c3d2e1f0\n200\n66ce7ad006b51997f1d49734665759bed5275dbe6106ee8cb2ea33ae6c877f9f\nfedcba9876543210",
+  "response_signature": "c400b68352755c7f759eb7764589e512724ca8b8d23ca476e6d115f330f326c5"
+}

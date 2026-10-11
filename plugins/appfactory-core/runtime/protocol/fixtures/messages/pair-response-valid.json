@@ -1,0 +1,19 @@
+{
+  "kind": "pair_response",
+  "valid": true,
+  "payload": {
+    "protocol": "AFB1",
+    "session_id": "0123456789abcdef",
+    "secret": "abababababababababababababababababababababababababababababababab",
+    "port": 47311,
+    "boot_id": "5f2c1ad39b7e4410",
+    "app": {
+      "package": "com.verbalogix.sagsynth",
+      "version": "1.2.0"
+    },
+    "limits": {
+      "max_body": 65536,
+      "tool_timeout_ms": 30000
+    }
+  }
+}

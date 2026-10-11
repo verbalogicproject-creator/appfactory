@@ -1,0 +1,24 @@
+{
+  "kind": "hello_response",
+  "valid": true,
+  "payload": {
+    "protocol_version": 1,
+    "app": {
+      "package": "com.verbalogix.sagsynth",
+      "version": "1.2.0"
+    },
+    "boot_id": "5f2c1ad39b7e4410",
+    "session_id": "0123456789abcdef",
+    "page_instance_id": "8b1d02f4",
+    "manifest_hash": "e4e30aa08e3332d17467667551f468b6672691970a7432914e75b3c9ca5d637e",
+    "limits": {
+      "max_body": 65536,
+      "max_page_items": 500,
+      "tool_timeout_ms": 30000
+    },
+    "tiers_enabled": [
+      "T0",
+      "T1"
+    ]
+  }
+}

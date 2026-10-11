@@ -1,0 +1,17 @@
+{
+  "name": "get-empty-body",
+  "secret": "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff",
+  "session_id": "0123456789abcdef",
+  "method": "GET",
+  "path": "/__bridge/state",
+  "body": "",
+  "timestamp": "1789600000000",
+  "nonce": "a1b2c3d4e5f60718",
+  "status": 200,
+  "response_body": "{\"revision\":1}",
+  "body_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "canonical_request": "AFB1\nGET\n/__bridge/state\ne3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\n1789600000000\na1b2c3d4e5f60718\n0123456789abcdef",
+  "request_signature": "d2a9ea73471423f3f501a95339cf7600ca1457a7dc44710e8a5581b04375dd05",
+  "canonical_response": "AFB1-RESP\na1b2c3d4e5f60718\n200\nd8560b7658c792bdded69837b055e2ed54708be6123b7bb4cc9fadf261ea091f\n0123456789abcdef",
+  "response_signature": "a63c771ef6516f77dc1e2984d13b6a2abea95935179e505d1ec764abfcd99217"
+}

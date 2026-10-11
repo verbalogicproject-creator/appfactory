@@ -1,0 +1,10 @@
+{
+  "name": "@appfactory/bridge-protocol",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Agent bridge wire contract: canonical signing and message validation, checked against protocol/fixtures.",
+  "main": "src/protocol.ts",
+  "scripts": { "test": "vitest run" },
+  "devDependencies": { "vitest": "3.2.4" }
+}

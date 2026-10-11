@@ -92,14 +92,20 @@ PY
 #
 # Regenerated and compared rather than trusted. A manifest that is merely PRESENT
 # proves nothing, which is how this one drifted 86 files without anyone noticing.
+#
+# __pycache__ IS EXCLUDED, and that is not tidiness. Running the test suite imports
+# runtime/bin/*.py, which writes .pyc files into the tree, which made this check go
+# red on a tree nobody had edited. A check that fails when nothing is wrong is as
+# corrosive as one that passes when something is -- it just costs its credibility
+# more slowly. The generator skips them when vendoring for the same reason.
 if [ -f "$RUNTIME/manifest.sha256" ]; then
-    ( cd "$RUNTIME" && find . -type f ! -name manifest.sha256 -print0 \
+    ( cd "$RUNTIME" && find . -type f ! -name manifest.sha256 ! -path '*/__pycache__/*' -print0 \
         | sort -z | xargs -0 sha256sum ) > /tmp/af-manifest.$$ 2>/dev/null
     if diff -q /tmp/af-manifest.$$ "$RUNTIME/manifest.sha256" >/dev/null 2>&1; then
         ok "runtime manifest matches the tree ($(wc -l < "$RUNTIME/manifest.sha256" | tr -d ' ') files)"
     else
         bad "runtime/manifest.sha256 is stale -- regenerate it"
-        note "cd $RUNTIME && find . -type f ! -name manifest.sha256 -print0 \\"
+        note "cd $RUNTIME && find . -type f ! -name manifest.sha256 ! -path '*/__pycache__/*' -print0 \\"
         note "  | sort -z | xargs -0 sha256sum > manifest.sha256"
         note "differences: $(diff /tmp/af-manifest.$$ "$RUNTIME/manifest.sha256" | grep -c '^[<>]') line(s)"
     fi
@@ -172,6 +178,39 @@ while IFS= read -r f; do
     bash -n "$f" 2>/dev/null || { bad "$f has a shell syntax error"; sh_bad=1; }
 done < <(find . -name '*.sh' -not -path './.git/*' -not -path '*/fixtures/*')
 [ "$sh_bad" -eq 0 ] && ok "every shipped shell script parses"
+
+# ── 8. Python compiles, lints clean, and its own test suite passes ─────────────
+#
+# A silent skip here is the exact disease this script exists to cure, just moved
+# one level down into "checking the checker" -- so a missing pytest is a FAIL, not
+# a quiet no-op that looks like success.
+py_bad=0
+while IFS= read -r f; do
+    python3 -m py_compile "$f" 2>/dev/null || { bad "$f does not compile"; py_bad=1; }
+done < <(find . -name '*.py' -not -path './.git/*' -not -path '*/fixtures/*')
+[ "$py_bad" -eq 0 ] && ok "every shipped Python file compiles"
+
+if command -v ruff >/dev/null 2>&1; then
+    if ruff_out="$(ruff check . 2>&1)"; then
+        ok "ruff check clean"
+    else
+        bad "ruff check reported problems"
+        printf '%s\n' "$ruff_out" | sed 's/^/     /'
+    fi
+else
+    printf '%swarn%s ruff not installed -- Python lint was SKIPPED, not verified\n' "$Y" "$O"
+fi
+
+if python3 -c "import pytest" >/dev/null 2>&1; then
+    if pytest_out="$(python3 -m pytest -q -m "not slow and not device" 2>&1)"; then
+        ok "$(printf '%s\n' "$pytest_out" | tail -1)"
+    else
+        bad "pytest reported failures"
+        printf '%s\n' "$pytest_out" | tail -30 | sed 's/^/     /'
+    fi
+else
+    bad "pytest is not importable -- Python tests were NOT run"
+fi
 
 printf '\n'
 if [ "$fails" -eq 0 ]; then

@@ -54,6 +54,25 @@ python3 "${CLAUDE_PLUGIN_ROOT}/runtime/bin/scaffold.py" <target-dir> \
     --application-id <id> --app-name "<name>" --min-sdk 28 --target-sdk 36
 ```
 
+For `--kind web-shell`, `<target-dir>` is a **sibling** of the web project (e.g.
+`my-web-app-apk` next to `my-web-app`), never the web project itself — Gradle must not mix
+with the web source, and scaffolding into a non-empty directory needs `--force`, which
+would be the wrong fix. Later bundle updates use the shell's `scripts/sync-web.sh`, never a
+re-scaffold (that overwrites the app's own fixes); factory updates use
+`scaffold.py --refresh-runtime`, which touches only vendored runtime files.
+
+`--web-dir` must be a **built** bundle. Get it from the web project rather than guessing at
+`dist/`:
+
+```bash
+python3 "${CLAUDE_PLUGIN_ROOT}/runtime/bin/webdetect.py" build <web-project>   # JSON; use "webDir"
+```
+
+It runs the project's own install and build, and only accepts an `index.html` newer than
+that build. On `"ok": false` read `reason` and `looked` — a server-rendered framework
+(Next without a static export, Nuxt SSR, Remix) has no bundle to wrap, and that is the
+answer, not a detection bug.
+
 It refuses an invalid `applicationId` or a `minSdk` below 26 rather than discovering
 either later. Then `git init`, and verify locally before pushing anything:
 
@@ -100,7 +119,11 @@ success.
 
 The only honest check is the round trip: push a nonce, dispatch `secret-doctor.yml`,
 and compare the SHA-256 the runner reports against the local one. Do that before
-trusting the signing setup.
+trusting the signing setup:
+
+```bash
+python3 .appfactory/bin/pass_manager.py canary --repo <owner/name> --profile <profile>
+```
 
 Set secrets from this session with non-interactive stdin. Never ask the user to type
 one: interactive `gh secret set` fails silently without a TTY.

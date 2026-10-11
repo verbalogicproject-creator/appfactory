@@ -100,6 +100,25 @@ else
     fi
 fi
 
+# A build-tools binary by name, from the NEWEST installed build-tools. Override with
+# AAPT2= / APKSIGNER= / ZIPALIGN=.
+#
+# Two defects in the loop this replaced, both found by the first CI run (2026-09-17):
+#   - `build-tools/*/zipalign` globs OLDEST first, and runners ship several; on
+#     ubuntu-latest that picked a zipalign with no -P and failed a correctly aligned APK.
+#   - its "PATH first" entry was `[ -x zipalign ]` -- a file in the CURRENT DIRECTORY,
+#     never PATH -- so it never fired. PATH lookup is deliberately NOT added now: it would
+#     silently change which binary every existing run uses (Termux has aapt2 on PATH).
+newest_build_tool() {
+    local sdk bt
+    for sdk in "${ANDROID_HOME:-}" "${ANDROID_SDK_ROOT:-}"; do
+        [ -n "$sdk" ] && [ -d "$sdk/build-tools" ] || continue
+        bt="$(find "$sdk/build-tools" -maxdepth 1 -mindepth 1 -type d 2>/dev/null | sort -V | tail -1)"
+        [ -n "$bt" ] && [ -x "$bt/$1" ] && { printf '%s\n' "$bt/$1"; return 0; }
+    done
+    return 1
+}
+
 # ── 2. Does the platform's own parser agree ────────────────────────────────────
 #
 # The zip check above can pass on an archive whose manifest is present but corrupt.
@@ -107,14 +126,16 @@ fi
 # file, no device will.
 AAPT2="${AAPT2:-}"
 if [ -z "$AAPT2" ]; then
-    for c in aapt2 "${ANDROID_HOME:-}/build-tools"/*/aapt2 "${ANDROID_SDK_ROOT:-}/build-tools"/*/aapt2; do
-        [ -x "$c" ] && { AAPT2="$c"; break; }
-    done
+    AAPT2="$(newest_build_tool aapt2 || true)"
 fi
 if [ -z "$AAPT2" ] || ! command -v "$AAPT2" >/dev/null 2>&1 && [ ! -x "$AAPT2" ]; then
     # SKIP LOUDLY. A silent pass is indistinguishable from a clean result, which is
     # the failure this whole script exists to prevent.
     skip "aapt2 not found -- set AAPT2=/path/to/aapt2 to enable manifest parsing"
+elif "$AAPT2" version >/dev/null 2>&1; [ $? -eq 126 ]; then
+    # 126: the binary exists but this host cannot execute it -- the SDK's x86_64 aapt2 on
+    # an arm64 runner (third CI run, 2026-09-17). That says nothing about the APK.
+    skip "aapt2 at $AAPT2 cannot execute on this host ($(uname -m)) -- set AAPT2 to a native build"
 else
     if badging="$("$AAPT2" dump badging "$APK" 2>&1)"; then
         ok "aapt2 parses it: $(printf '%s' "$badging" | sed -n '1s/^package: //p')"
@@ -130,9 +151,7 @@ fi
 if [ "$EXPECT_SIGNED" -eq 1 ]; then
     SIGNER="${APKSIGNER:-}"
     if [ -z "$SIGNER" ]; then
-        for c in apksigner "${ANDROID_HOME:-}/build-tools"/*/apksigner "${ANDROID_SDK_ROOT:-}/build-tools"/*/apksigner; do
-            [ -x "$c" ] && { SIGNER="$c"; break; }
-        done
+        SIGNER="$(newest_build_tool apksigner || true)"
     fi
     if [ -z "$SIGNER" ] || [ ! -x "$SIGNER" ]; then
         skip "apksigner not found -- set APKSIGNER=/path/to/apksigner"
@@ -145,6 +164,112 @@ if [ "$EXPECT_SIGNED" -eq 1 ]; then
         printf '%s' "$out" | sed -n 's/^Signer #1 certificate SHA-256 digest: /     cert SHA-256: /p'
     else
         bad "signature does not verify"
+    fi
+fi
+
+# ── 4. 16 KB page alignment of native libraries ─────────────────────────────────
+#
+# Play requires 16 KB page support (from Nov 2025) for apps shipping native libraries
+# and targeting API 35+. The PRIMARY assertion is ELF program-header alignment: every
+# PT_LOAD segment's Align must be >= 0x4000 (16 KB), because that is what actually
+# decides whether the library loads on a 16 KB-page device, independent of how it is
+# packaged in the zip. Check 150 in this corpus mandates
+# jniLibs.useLegacyPackaging = true (compressed, extracted at install) for apps with
+# native code -- at which point zip entry offsets are irrelevant, but ELF alignment
+# still decides whether the extracted library loads. zipalign's own -P 16 check only
+# means anything when entries are STORED, so it runs SECOND, and only when they are.
+lib_entries="$(python3 - "$APK" <<'PY' 2>/dev/null
+import sys, zipfile
+try:
+    z = zipfile.ZipFile(sys.argv[1])
+except Exception as e:
+    print("ZIPERROR", e)
+    raise SystemExit(0)
+all_stored = True
+for i in z.infolist():
+    if i.filename.startswith("lib/") and i.filename.endswith(".so"):
+        stored = i.compress_type == zipfile.ZIP_STORED
+        if not stored:
+            all_stored = False
+        print("SO", i.filename, "STORED" if stored else "COMPRESSED")
+print("ALL_STORED", all_stored)
+PY
+)"
+
+so_list="$(printf '%s\n' "$lib_entries" | sed -n 's/^SO \(.*\) \(STORED\|COMPRESSED\)$/\1/p')"
+
+if [ -z "$so_list" ]; then
+    ok "no native libraries (16 KB alignment n/a)"
+else
+    READELF=""
+    for c in readelf llvm-readelf eu-readelf; do
+        command -v "$c" >/dev/null 2>&1 && { READELF="$c"; break; }
+    done
+    if [ -z "$READELF" ]; then
+        # SKIP LOUDLY -- same reasoning as check 190: a silent pass here is
+        # indistinguishable from a clean result.
+        skip "no readelf on PATH -- install binutils to enable 16 KB page-alignment checking"
+    else
+        aligned=1
+        checked=0
+        workdir="$(mktemp -d)"
+        while IFS= read -r entry; do
+            [ -z "$entry" ] && continue
+            base="$(basename "$entry")"
+            abi="$(basename "$(dirname "$entry")")"
+            checked=$((checked + 1))
+            outdir="$workdir/$checked"
+            mkdir -p "$outdir"
+            if ! python3 -c "import zipfile,sys; zipfile.ZipFile(sys.argv[1]).extract(sys.argv[2], sys.argv[3])" \
+                "$APK" "$entry" "$outdir" 2>/dev/null; then
+                bad "$entry: could not extract from APK to check alignment"
+                aligned=0
+                continue
+            fi
+            so_path="$outdir/$entry"
+            bad_align=0
+            while IFS= read -r align_hex; do
+                [ -z "$align_hex" ] && continue
+                if [ "$((align_hex))" -lt 16384 ]; then
+                    bad_align=1
+                fi
+            done < <("$READELF" -lW "$so_path" 2>/dev/null | awk '/LOAD/ { print $NF }')
+            if [ "$bad_align" -eq 1 ]; then
+                bad "$abi/$base: PT_LOAD segment Align < 0x4000 (16 KB) -- will not load on a 16 KB-page device"
+                aligned=0
+            fi
+        done <<< "$so_list"
+        rm -rf "$workdir"
+        [ "$aligned" -eq 1 ] && ok "$checked native librar$([ "$checked" -eq 1 ] && echo y || echo ies) 16 KB page-aligned"
+    fi
+
+    # SECONDARY: zipalign's own -P 16 check, meaningful only when every .so entry is
+    # STORED (uncompressed) in the zip -- compressed entries have no zip-level page
+    # alignment to speak of, and useLegacyPackaging = true (check 150) means they
+    # normally are compressed.
+    all_stored="$(printf '%s' "$lib_entries" | sed -n 's/^ALL_STORED //p')"
+    if [ "$all_stored" != "True" ]; then
+        skip "zipalign -P 16 not run: native libraries are compressed in this APK (useLegacyPackaging) -- zip-level page alignment does not apply; ELF alignment above is what decides load-ability"
+    else
+        ZIPALIGN="${ZIPALIGN:-}"
+        if [ -z "$ZIPALIGN" ]; then
+            ZIPALIGN="$(newest_build_tool zipalign || true)"
+        fi
+        if [ -z "$ZIPALIGN" ] || [ ! -x "$ZIPALIGN" ]; then
+            skip "zipalign not found -- set ZIPALIGN=/path/to/zipalign to double-check zip-level 16 KB alignment"
+        # Probe by usage text, captured first: zipalign exits non-zero when printing it,
+        # and under pipefail `zipalign | grep` fails even when grep matches.
+        elif "$ZIPALIGN" >/dev/null 2>&1; [ $? -eq 126 ]; then
+            skip "zipalign at $ZIPALIGN cannot execute on this host ($(uname -m)) -- set ZIPALIGN to a native build"
+        elif za_usage="$("$ZIPALIGN" 2>&1 || true)"; case "$za_usage" in *"-P <"*|*"-P:"*) false ;; *) true ;; esac; then
+            # -P arrived in build-tools 35. An older zipalign cannot answer the question,
+            # which is not the same as the APK failing it.
+            skip "zipalign at $ZIPALIGN has no -P (build-tools < 35) -- set ZIPALIGN to a newer one for the zip-level 16 KB check"
+        elif za_out="$("$ZIPALIGN" -c -P 16 -v 4 "$APK" 2>&1)"; then
+            ok "zipalign -P 16 confirms zip-level 16 KB alignment"
+        else
+            bad "zipalign -P 16 failed: $(printf '%s' "$za_out" | tail -3 | tr '\n' ' ')"
+        fi
     fi
 fi
 
