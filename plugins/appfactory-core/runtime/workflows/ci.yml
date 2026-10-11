@@ -119,6 +119,26 @@ jobs:
       - name: Exercise R8 (release compile, not published)
         run: ./gradlew assembleRelease bundleRelease --stacktrace
 
+      # "assembleRelease exited 0" is not "the artifact is installable", and the gap
+      # between them is not theoretical. On an aarch64 host, aapt2 2.19 packaged a
+      # release APK containing dex, native libraries and assets and NO
+      # AndroidManifest.xml and NO resources.arsc. The zip was intact, R8 ran, the file
+      # was the expected size, and the release workflow passed ten times out of ten. It
+      # was found by a human trying to install it, and the device's error names the
+      # manifest -- so the investigation starts at the wrong file.
+      #
+      # x86_64 CI has not reproduced that specific bug. It runs here anyway, because
+      # the class of failure -- a build step succeeding while its artifact is invalid --
+      # is not architecture-specific, and this is the rung nobody had.
+      - name: Verify the release APK is a well-formed APK
+        run: |
+          APK=$(find app/build/outputs/apk/release -name "*.apk" | head -1)
+          if [ -z "$APK" ]; then
+            echo "::error::assembleRelease produced no APK under app/build/outputs/apk/release"
+            exit 1
+          fi
+          bash scripts/verify-apk.sh "$APK"
+
       # R8 emits a complete record of what it did, and until now nothing read it.
       # mapping.txt is the authoritative answer to "was this renamed or removed",
       # it costs milliseconds, and it needs no emulator.
@@ -174,7 +194,7 @@ jobs:
           path: |
             app/build/reports/lint-results-*.html
             app/build/reports/lint-results-*.xml
-          if-no-files-found: warn
+          if-no-files-found: error
           retention-days: 14
 
       # Room writes app/schemas/*.json under exportSchema = true, but it writes them
@@ -185,13 +205,18 @@ jobs:
       # file is to take it out of a build. Hand-writing a file that must byte-match
       # generated output is precisely the failure that produced a fabricated
       # font_certs.xml and killed an app at launch through eleven green builds.
+      #
+      # GUARDED rather than set to if-no-files-found: warn. A project with no Room
+      # database legitimately has no schemas, and check 180 requires every upload to
+      # fail on an empty match -- so the honest form is "do not run this step unless
+      # there is something to upload", not "upload nothing and shrug".
       - name: Upload generated Room schemas
-        if: always()
+        if: always() && hashFiles('app/schemas/**') != ''
         uses: actions/upload-artifact@v4
         with:
           name: room-schemas-${{ steps.names.outputs.sha }}
           path: app/schemas/
-          if-no-files-found: warn
+          if-no-files-found: error
           retention-days: 14
 
       - name: Upload unit test report
@@ -200,7 +225,7 @@ jobs:
         with:
           name: unit-tests-${{ steps.names.outputs.sha }}
           path: app/build/reports/tests/testDebugUnitTest/
-          if-no-files-found: warn
+          if-no-files-found: error
           retention-days: 14
 
       - name: Summary
