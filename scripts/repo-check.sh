@@ -26,6 +26,7 @@
 # runs in about two seconds without a JDK, an SDK or a network.
 #
 set -uo pipefail
+export LC_ALL=C  # the manifest is sorted in byte order; a UTF-8 locale sorts differently
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT" || exit 2
